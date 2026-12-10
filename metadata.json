@@ -1,0 +1,6 @@
+{
+  "name": "VISITRON",
+  "description": "Your Personal AI Companion — futuristic Hindi/Hinglish voice AI assistant with animated avatar studio and wake-word activation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

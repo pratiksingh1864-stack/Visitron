@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">VISITRON</string>
+    <string name="app_tagline">Your Personal AI Companion</string>
+    <string name="wake_word_notification_channel">Visitron Wake-Word Listener</string>
+    <string name="wake_word_alert_channel">Visitron Activation Alerts</string>
+    <string name="wake_word_listening_title">VISITRON is listening locally</string>
+    <string name="wake_word_listening_body">Say &quot;Visitron&quot; anytime, Boss. Audio stays on-device.</string>
+    <string name="wake_word_triggered_title">Jiiii Boss... ❤️ Visitron is ready</string>
+    <string name="wake_word_triggered_body">Tap to open your full-screen AI companion.</string>
+    <string name="accessibility_service_label">VISITRON Voice &amp; Quick Navigation</string>
+    <string name="accessibility_service_description">Lets Visitron perform hands-free voice navigation actions (Home, Back, Recents, Notifications, Quick Settings, Screenshot) only when you ask. Never reads passwords or private screen text.</string>
+    <string name="notification_listener_label">VISITRON Smart Reply Bridge</string>
+    <string name="notification_listener_description">Captures incoming WhatsApp, Instagram, Messages, and Gmail alerts on-device so Visitron can draft and send replies in your personal style.</string>
+    <string name="keyboard_service_label">Visitron AI Keyboard</string>
+</resources>
