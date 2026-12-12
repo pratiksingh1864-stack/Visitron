@@ -221,6 +221,8 @@ data class VisitronSettings(
     val selectedAvatarStyle: AvatarStyle = AvatarStyle.HOLOGRAM_GIRL,
     val backdropTheme: BackdropTheme = BackdropTheme.GEMINI_AURORA,
     val soundEffectsEnabled: Boolean = true,
+    val continuousVoiceLoop: Boolean = true,
+    val floatingOrbEnabled: Boolean = true,
     val preferredName: String = "Boss",
     val languagePreference: LanguagePreference = LanguagePreference.HINGLISH,
     val favoriteGreetingIndex: Int = -1, // -1 means randomized non-repeating
@@ -235,6 +237,17 @@ data class VisitronSettings(
     val screenOffListening: Boolean = true,
     val porcupineAccessKey: String = ""
 )
+
+enum class UiSfxType {
+    TAP,
+    TAB_SWITCH,
+    TOGGLE_ON,
+    TOGGLE_OFF,
+    WAKE_CHIME,
+    LISTEN_START,
+    LISTEN_STOP,
+    ACTION_SUCCESS
+}
 
 data class ChatMessage(
     val id: Long = 0,

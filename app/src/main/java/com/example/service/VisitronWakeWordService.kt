@@ -50,6 +50,7 @@ private const val TAG = "VisitronWakeWordService"
 data class WakeWordEvent(
     val source: String,
     val trailingCommand: String = "",
+    val handledByOrb: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -68,8 +69,15 @@ object WakeWordBus {
     private val _events = MutableSharedFlow<WakeWordEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<WakeWordEvent> = _events.asSharedFlow()
 
+    private val _pausedForVoiceSession = MutableStateFlow(false)
+    val pausedForVoiceSession: StateFlow<Boolean> = _pausedForVoiceSession.asStateFlow()
+
     internal fun updateStatus(block: (WakeWordServiceStatus) -> WakeWordServiceStatus) {
         _status.value = block(_status.value)
+    }
+
+    fun setPausedForVoiceSession(paused: Boolean) {
+        _pausedForVoiceSession.value = paused
     }
 
     fun emitWakeWord(event: WakeWordEvent) {
@@ -116,7 +124,10 @@ class VisitronWakeWordService : Service() {
     private var vadJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var spotterRecognizer: SpeechRecognizer? = null
+    @Volatile
     private var spotterActive = false
+    @Volatile
+    private var floatingOrbEnabledPref = true
     private var lastTriggerMillis = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -126,6 +137,11 @@ class VisitronWakeWordService : Service() {
         createNotificationChannels()
         serviceScope.launch {
             AcousticWakeWordEngine.initializeFromBundledSamples(applicationContext)
+        }
+        serviceScope.launch {
+            com.example.data.local.SettingsDataStore(applicationContext).settingsFlow.collect { s ->
+                floatingOrbEnabledPref = s.floatingOrbEnabled
+            }
         }
     }
 
@@ -189,21 +205,26 @@ class VisitronWakeWordService : Service() {
 
             var audioRecord: AudioRecord? = null
             try {
-                audioRecord = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuffer
-                )
-                if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                    WakeWordBus.updateStatus {
-                        it.copy(isRunning = false, statusText = "Microphone hardware busy")
+                fun acquireAudioRecord(): AudioRecord? {
+                    val rec = AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuffer
+                    )
+                    return if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                        rec.startRecording()
+                        rec
+                    } else {
+                        try {
+                            rec.release()
+                        } catch (_: Exception) {
+                        }
+                        null
                     }
-                    return@launch
                 }
 
-                audioRecord.startRecording()
                 val buffer = ShortArray(minBuffer / 2)
                 val ringCapacity = sampleRate * 2 // 2 seconds rolling PCM at 16kHz
                 val ringBuffer = ShortArray(ringCapacity)
@@ -212,12 +233,52 @@ class VisitronWakeWordService : Service() {
                 var consecutiveVoiceFrames = 0
 
                 while (isActive) {
-                    if (spotterActive) {
-                        delay(180L)
+                    // Yield microphone cleanly whenever interactive/loop voice recognition is active
+                    if (WakeWordBus.pausedForVoiceSession.value) {
+                        try {
+                            audioRecord?.stop()
+                            audioRecord?.release()
+                        } catch (_: Exception) {
+                        }
+                        audioRecord = null
+                        consecutiveVoiceFrames = 0
+                        WakeWordBus.updateStatus {
+                            it.copy(
+                                micLevel = 0f,
+                                statusText = "Paused while Visitron is talking with you"
+                            )
+                        }
+                        while (isActive && WakeWordBus.pausedForVoiceSession.value) {
+                            delay(160L)
+                        }
+                        if (!isActive) break
+                        WakeWordBus.updateStatus {
+                            it.copy(statusText = "Listening locally for \"Visitron\"")
+                        }
                         continue
                     }
 
-                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+                    if (audioRecord == null) {
+                        if (!hasRecordPermission()) {
+                            delay(300L)
+                            continue
+                        }
+                        audioRecord = acquireAudioRecord()
+                        if (audioRecord == null) {
+                            WakeWordBus.updateStatus {
+                                it.copy(statusText = "Waiting for microphone hardware")
+                            }
+                            delay(500L)
+                            continue
+                        }
+                    }
+
+                    if (spotterActive) {
+                        delay(140L)
+                        continue
+                    }
+
+                    val read = audioRecord.read(buffer, 0, buffer.size)
                     if (read > 0) {
                         var sumSq = 0.0
                         for (i in 0 until read) {
@@ -238,7 +299,8 @@ class VisitronWakeWordService : Service() {
                             // If a short voiced phrase just ended, test against owner's bundled Visitron voice sample
                             if (consecutiveVoiceFrames >= 3 &&
                                 ringFilled >= sampleRate / 2 &&
-                                System.currentTimeMillis() - lastTriggerMillis > 3200L
+                                System.currentTimeMillis() - lastTriggerMillis > 3200L &&
+                                !WakeWordBus.pausedForVoiceSession.value
                             ) {
                                 val windowLen = minOf(ringFilled, (sampleRate * 1.75f).toInt())
                                 val recentPcm = ShortArray(windowLen)
@@ -250,7 +312,7 @@ class VisitronWakeWordService : Service() {
                                 if (similarity >= 0.87f) {
                                     consecutiveVoiceFrames = 0
                                     triggerFromAcousticTemplate(similarity)
-                                    delay(1600L)
+                                    delay(1400L)
                                     continue
                                 }
                             }
@@ -258,25 +320,35 @@ class VisitronWakeWordService : Service() {
                         }
 
                         // Voice activity detected locally -> briefly yield mic to on-device spotter
-                        if (consecutiveVoiceFrames >= 2 && System.currentTimeMillis() - lastTriggerMillis > 2800L) {
+                        if (consecutiveVoiceFrames >= 2 &&
+                            System.currentTimeMillis() - lastTriggerMillis > 2800L &&
+                            !WakeWordBus.pausedForVoiceSession.value
+                        ) {
                             consecutiveVoiceFrames = 0
-                            audioRecord?.stop()
-                            audioRecord?.release()
+                            try {
+                                audioRecord.stop()
+                                audioRecord.release()
+                            } catch (_: Exception) {
+                            }
                             audioRecord = null
 
                             triggerOnDeviceSpotter()
-                            delay(2800L)
-
-                            if (isActive && hasRecordPermission()) {
-                                audioRecord = AudioRecord(
-                                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                                    sampleRate,
-                                    AudioFormat.CHANNEL_IN_MONO,
-                                    AudioFormat.ENCODING_PCM_16BIT,
-                                    minBuffer
-                                )
-                                if (audioRecord.state == AudioRecord.STATE_INITIALIZED) {
-                                    audioRecord.startRecording()
+                            var waitedMs = 0L
+                            while (isActive &&
+                                spotterActive &&
+                                !WakeWordBus.pausedForVoiceSession.value &&
+                                waitedMs < 4400L
+                            ) {
+                                delay(120L)
+                                waitedMs += 120L
+                            }
+                            if (spotterActive) {
+                                spotterActive = false
+                                mainHandler.post {
+                                    try {
+                                        spotterRecognizer?.cancel()
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             }
                         }
@@ -302,14 +374,15 @@ class VisitronWakeWordService : Service() {
         lastTriggerMillis = now
         Log.i(TAG, "Activated via owner Visitron voice template (similarity=$similarity)")
         WakeWordBus.updateStatus { it.copy(lastDetectedAt = now) }
+        val handledByOrb = notifyOrLaunchAssistant("")
         WakeWordBus.emitWakeWord(
             WakeWordEvent(
                 source = "owner_voice_wake_sample",
                 trailingCommand = "",
+                handledByOrb = handledByOrb,
                 timestamp = now
             )
         )
-        notifyOrLaunchAssistant("")
     }
 
     private fun triggerOnDeviceSpotter() {
@@ -345,12 +418,12 @@ class VisitronWakeWordService : Service() {
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                             .orEmpty()
-                        checkMatchAndActivate(text)
+                        checkMatchAndActivate(text, isFinal = false)
                     }
 
                     override fun onResults(results: Bundle?) {
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val matched = matches?.any { checkMatchAndActivate(it) } ?: false
+                        val matched = matches?.any { checkMatchAndActivate(it, isFinal = true) } ?: false
                         if (!matched) {
                             spotterActive = false
                         }
@@ -375,11 +448,16 @@ class VisitronWakeWordService : Service() {
         }
     }
 
-    private fun checkMatchAndActivate(candidate: String): Boolean {
+    private fun checkMatchAndActivate(candidate: String, isFinal: Boolean): Boolean {
         val now = System.currentTimeMillis()
         if (now - lastTriggerMillis < 3500L) return false
         val result = WakeWordMatcher.evaluate(candidate)
         if (!result.matched) return false
+
+        // Wait briefly for full trailing command if user only spoke "Visitron" in partial text
+        if (!isFinal && result.trailingCommand.isBlank()) {
+            return false
+        }
 
         lastTriggerMillis = now
         spotterActive = false
@@ -391,18 +469,37 @@ class VisitronWakeWordService : Service() {
         }
 
         WakeWordBus.updateStatus { it.copy(lastDetectedAt = now) }
+        val handledByOrb = notifyOrLaunchAssistant(result.trailingCommand)
         WakeWordBus.emitWakeWord(
             WakeWordEvent(
                 source = "voice_wake_word",
                 trailingCommand = result.trailingCommand,
+                handledByOrb = handledByOrb,
                 timestamp = now
             )
         )
-        notifyOrLaunchAssistant(result.trailingCommand)
         return true
     }
 
-    private fun notifyOrLaunchAssistant(trailingCommand: String) {
+    /**
+     * Returns true when Visitron opened directly as a floating glowing orb over another app
+     * so we don't also hijack the user's current screen with MainActivity.
+     */
+    private fun notifyOrLaunchAssistant(trailingCommand: String): Boolean {
+        val coordinator = VisitronAssistantCoordinator.getInstance(applicationContext)
+        val canUseFloatingOrb = !coordinator.isMainUiVisible() &&
+            floatingOrbEnabledPref &&
+            BatteryAndPermissionHelper.hasOverlayPermission(this)
+
+        if (canUseFloatingOrb) {
+            WakeWordBus.setPausedForVoiceSession(true)
+            coordinator.activateFromWakeWord(
+                trailingCommand = trailingCommand,
+                preferFloatingOrb = true
+            )
+            return true
+        }
+
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -438,6 +535,7 @@ class VisitronWakeWordService : Service() {
             // Android 10+ may restrict background starts; actionable notification remains visible.
             Log.i(TAG, "Direct activity launch restricted by OS; posted actionable activation notification.", e)
         }
+        return false
     }
 
     private fun buildListeningNotification(): Notification {

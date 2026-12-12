@@ -86,8 +86,10 @@ import com.example.model.LanguagePreference
 import com.example.model.MessagingChannel
 import com.example.model.RomanticIntensity
 import com.example.model.StylePreset
+import com.example.model.UiSfxType
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDockSurface
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.components.StyleAndLinksCards
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.CoralAlert
@@ -147,6 +149,10 @@ fun SettingsAndMemoryScreen(
     onRestoreActionPresets: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleScreenOff: (Boolean) -> Unit,
+    onToggleContinuousVoiceLoop: (Boolean) -> Unit,
+    onToggleFloatingOrb: (Boolean) -> Unit,
+    onLaunchFloatingOrb: () -> Unit,
+    onToggleSoundEffects: (Boolean) -> Unit,
     onPreferredNameChange: (String) -> Unit,
     onLanguageChange: (LanguagePreference) -> Unit,
     onRomanticIntensityChange: (RomanticIntensity) -> Unit,
@@ -173,6 +179,7 @@ fun SettingsAndMemoryScreen(
     modifier: Modifier = Modifier
 ) {
     val settings = uiState.settings
+    val sfx = LocalVisitronSfx.current
     var selectedCategory by remember(initialCategoryId) {
         mutableStateOf(
             SettingsCategory.entries.find { it.id == initialCategoryId } ?: SettingsCategory.WAKE_SYSTEM
@@ -220,7 +227,12 @@ fun SettingsAndMemoryScreen(
                 items(SettingsCategory.entries) { category ->
                     val selected = category == selectedCategory
                     Surface(
-                        onClick = { selectedCategory = category },
+                        onClick = {
+                            if (selectedCategory != category) {
+                                sfx(UiSfxType.TAB_SWITCH)
+                                selectedCategory = category
+                            }
+                        },
                         shape = RoundedCornerShape(16.dp),
                         color = if (selected) category.accent.copy(alpha = 0.24f) else Color.Transparent,
                         border = if (selected) BorderStroke(1.dp, category.accent.copy(alpha = 0.65f)) else null,
@@ -284,12 +296,52 @@ fun SettingsAndMemoryScreen(
                                         testTag = "settings_wake_word_switch"
                                     )
                                     SwitchRow(
+                                        title = "Continuous Hands-Free Loop",
+                                        subtitle = "Auto re-opens mic after every Visitron reply until you say \"Stop\"",
+                                        checked = settings.continuousVoiceLoop,
+                                        onCheckedChange = onToggleContinuousVoiceLoop,
+                                        testTag = "settings_continuous_loop_switch"
+                                    )
+                                    SwitchRow(
+                                        title = "Floating Glowing Orb Over Apps",
+                                        subtitle = "Shows draggable orb HUD over Home, YouTube & IG without hijacking screen",
+                                        checked = settings.floatingOrbEnabled,
+                                        onCheckedChange = onToggleFloatingOrb,
+                                        testTag = "settings_floating_orb_switch"
+                                    )
+                                    SwitchRow(
+                                        title = "Futuristic Soft Glass Chimes",
+                                        subtitle = "Bell-glass chime sounds on tab switches, buttons, toggles & wake-ups",
+                                        checked = settings.soundEffectsEnabled,
+                                        onCheckedChange = onToggleSoundEffects,
+                                        testTag = "settings_glass_sfx_switch"
+                                    )
+                                    SwitchRow(
                                         title = "Screen-Off Listening (where supported)",
                                         subtitle = "Holds partial wake lock only while service runs",
                                         checked = settings.screenOffListening,
                                         onCheckedChange = onToggleScreenOff,
                                         testTag = "settings_screen_off_switch"
                                     )
+                                    OutlinedButton(
+                                        onClick = {
+                                            sfx(UiSfxType.WAKE_CHIME)
+                                            onLaunchFloatingOrb()
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, GeminiCyan.copy(alpha = 0.65f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("settings_launch_orb_button")
+                                    ) {
+                                        Icon(Icons.Default.Layers, contentDescription = null, tint = GeminiCyan, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (uiState.overlayPermissionGranted) "Launch Floating Visitron Orb Now" else "Allow Overlay & Launch Orb",
+                                            color = StarlightWhite
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1192,6 +1244,7 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
+    val sfx = LocalVisitronSfx.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1203,7 +1256,10 @@ private fun SwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { next ->
+                sfx(if (next) UiSfxType.TOGGLE_ON else UiSfxType.TOGGLE_OFF)
+                onCheckedChange(next)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = VoidObsidian,
                 checkedTrackColor = GeminiCyan
@@ -1222,6 +1278,7 @@ private fun StatusActionRow(
     actionLabel: String,
     onClick: () -> Unit
 ) {
+    val sfx = LocalVisitronSfx.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1247,7 +1304,12 @@ private fun StatusActionRow(
                 )
             }
         }
-        TextButton(onClick = onClick) {
+        TextButton(
+            onClick = {
+                sfx(UiSfxType.TAP)
+                onClick()
+            }
+        ) {
             Text(actionLabel, color = GeminiCyan)
         }
     }

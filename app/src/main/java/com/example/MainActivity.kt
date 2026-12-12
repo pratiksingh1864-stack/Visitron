@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,9 +79,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
 import com.example.model.MessagingChannel
+import com.example.model.UiSfxType
 import com.example.service.BatteryAndPermissionHelper
 import com.example.service.VisitronWakeWordService
 import com.example.ui.components.GlassDockSurface
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.components.OutboundDraftGlassSheet
 import com.example.ui.components.VisitronBackdrop
 import com.example.ui.screens.AnimationStudioScreen
@@ -124,7 +127,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             VisitronTheme {
-                VisitronAppRoot(viewModel = viewModel)
+                CompositionLocalProvider(
+                    LocalVisitronSfx provides { type -> viewModel.playUiSound(type) }
+                ) {
+                    VisitronAppRoot(viewModel = viewModel)
+                }
             }
         }
     }
@@ -168,15 +175,23 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasMicPermission = BatteryAndPermissionHelper.hasMicrophonePermission(context)
-                hasNotifPermission = BatteryAndPermissionHelper.hasNotificationPermission(context)
-                isIgnoringBatteryOpt = BatteryAndPermissionHelper.isIgnoringBatteryOptimizations(context)
-                viewModel.refreshMessagingPermissions()
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setMainUiVisible(true)
+                Lifecycle.Event.ON_STOP -> viewModel.setMainUiVisible(false)
+                Lifecycle.Event.ON_RESUME -> {
+                    hasMicPermission = BatteryAndPermissionHelper.hasMicrophonePermission(context)
+                    hasNotifPermission = BatteryAndPermissionHelper.hasNotificationPermission(context)
+                    isIgnoringBatteryOpt = BatteryAndPermissionHelper.isIgnoringBatteryOptimizations(context)
+                    viewModel.refreshMessagingPermissions()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            viewModel.setMainUiVisible(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val micLauncher = rememberLauncherForActivityResult(
@@ -229,6 +244,9 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
     val currentRoute = backStackEntry?.destination?.route ?: VisitronRoutes.HOME
 
     fun navigateTo(route: String) {
+        if (route != currentRoute) {
+            viewModel.playUiSound(UiSfxType.TAB_SWITCH)
+        }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -407,7 +425,8 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
                                             viewModel.sendTextMessage(prompt)
                                             navigateTo(VisitronRoutes.CHAT)
                                         },
-                                        onStopSpeaking = { viewModel.stopSpeaking() }
+                                        onStopSpeaking = { viewModel.stopSpeaking() },
+                                        onLaunchFloatingOrb = { viewModel.showFloatingOrbNow() }
                                     )
                                 }
 
@@ -419,7 +438,7 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
                                             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         },
                                         onSendMessage = viewModel::sendTextMessage,
-                                        onMicToggle = viewModel::toggleVoiceCapture,
+                                        onMicToggle = { viewModel.toggleVoiceCapture(fromInChat = true) },
                                         onStopSpeaking = viewModel::stopSpeaking,
                                         onSpeakMessage = viewModel::speakMessage,
                                         onSaveAsDefaultChat = { trigger, variations, reply ->
@@ -512,6 +531,10 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
                                             viewModel.setWakeWordEnabled(enabled)
                                         },
                                         onToggleScreenOff = viewModel::setScreenOffListening,
+                                        onToggleContinuousVoiceLoop = viewModel::setContinuousVoiceLoop,
+                                        onToggleFloatingOrb = viewModel::setFloatingOrbEnabled,
+                                        onLaunchFloatingOrb = viewModel::showFloatingOrbNow,
+                                        onToggleSoundEffects = viewModel::setSoundEffectsEnabled,
                                         onPreferredNameChange = viewModel::setPreferredName,
                                         onLanguageChange = viewModel::setLanguagePreference,
                                         onRomanticIntensityChange = viewModel::setRomanticIntensity,
@@ -552,6 +575,7 @@ private fun VisitronAppRoot(viewModel: VisitronViewModel) {
             visible = uiState.fullScreenAssistantOpen,
             settings = uiState.settings,
             assistantState = uiState.assistantState,
+            handsFreeLoopActive = uiState.handsFreeLoopActive,
             audioLevel = uiState.audioLevel,
             liveTranscript = uiState.liveTranscript,
             assistantReply = uiState.streamingReply.ifBlank { uiState.lastAssistantReply },

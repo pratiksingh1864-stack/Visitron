@@ -31,6 +31,8 @@ class SettingsDataStore(private val context: Context) {
         val AVATAR_STYLE = stringPreferencesKey("avatar_style")
         val BACKDROP_THEME = stringPreferencesKey("backdrop_theme")
         val SOUND_EFFECTS = booleanPreferencesKey("sound_effects")
+        val CONTINUOUS_VOICE_LOOP = booleanPreferencesKey("continuous_voice_loop")
+        val FLOATING_ORB_ENABLED = booleanPreferencesKey("floating_orb_enabled")
         val PREFERRED_NAME = stringPreferencesKey("preferred_name")
         val LANGUAGE_PREF = stringPreferencesKey("language_pref")
         val FAVORITE_GREETING_INDEX = intPreferencesKey("favorite_greeting_index")
@@ -71,6 +73,8 @@ class SettingsDataStore(private val context: Context) {
             selectedAvatarStyle = AvatarStyle.fromId(prefs[Keys.AVATAR_STYLE] ?: AvatarStyle.HOLOGRAM_GIRL.id),
             backdropTheme = BackdropTheme.fromId(prefs[Keys.BACKDROP_THEME] ?: BackdropTheme.GEMINI_AURORA.id),
             soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS] ?: true,
+            continuousVoiceLoop = prefs[Keys.CONTINUOUS_VOICE_LOOP] ?: true,
+            floatingOrbEnabled = prefs[Keys.FLOATING_ORB_ENABLED] ?: true,
             preferredName = prefs[Keys.PREFERRED_NAME] ?: "Boss",
             languagePreference = LanguagePreference.fromId(prefs[Keys.LANGUAGE_PREF] ?: LanguagePreference.HINGLISH.id),
             favoriteGreetingIndex = prefs[Keys.FAVORITE_GREETING_INDEX] ?: -1,
@@ -191,6 +195,14 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setSoundEffectsEnabled(enabled: Boolean) {
         context.visitronDataStore.edit { it[Keys.SOUND_EFFECTS] = enabled }
+    }
+
+    suspend fun setContinuousVoiceLoop(enabled: Boolean) {
+        context.visitronDataStore.edit { it[Keys.CONTINUOUS_VOICE_LOOP] = enabled }
+    }
+
+    suspend fun setFloatingOrbEnabled(enabled: Boolean) {
+        context.visitronDataStore.edit { it[Keys.FLOATING_ORB_ENABLED] = enabled }
     }
 
     suspend fun setPreferredName(name: String) {

@@ -7,7 +7,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
-import android.media.ToneGenerator
 import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
 import android.os.Handler
@@ -21,6 +20,7 @@ import android.speech.tts.Voice
 import android.util.Log
 import com.example.ai.DefaultChatMatcher
 import com.example.model.LanguagePreference
+import com.example.model.UiSfxType
 import com.example.model.VisitronSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -91,9 +91,11 @@ class VisitronVoiceManager(
 
     private var onFinalTranscriptCallback: ((String) -> Unit)? = null
     private var onPartialTranscriptCallback: ((String) -> Unit)? = null
-    private var onSpeechErrorCallback: ((String) -> Unit)? = null
+    private var onSpeechErrorCallback: ((Int, String) -> Unit)? = null
+    private var pendingStartRunnable: Runnable? = null
 
     init {
+        SoftGlassSoundEngine.preload(context)
         initTextToSpeech()
     }
 
@@ -708,9 +710,11 @@ class VisitronVoiceManager(
         playChime: Boolean,
         onPartial: (String) -> Unit,
         onFinal: (String) -> Unit,
-        onError: (String) -> Unit
+        onError: (errorCode: Int, message: String) -> Unit
     ) {
         stopSpeaking()
+        pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingStartRunnable = null
 
         onPartialTranscriptCallback = onPartial
         onFinalTranscriptCallback = onFinal
@@ -720,10 +724,14 @@ class VisitronVoiceManager(
             playSfxChime(listening = true)
         }
 
-        mainHandler.post {
+        val startRunnable = Runnable {
+            pendingStartRunnable = null
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                onError("Speech recognition service is unavailable on this device. You can type below, Boss.")
-                return@post
+                onError(
+                    SpeechRecognizer.ERROR_CLIENT,
+                    "Speech recognition service is unavailable on this device. You can type below, Boss."
+                )
+                return@Runnable
             }
 
             try {
@@ -762,7 +770,7 @@ class VisitronVoiceManager(
                                     "Offline voice model unavailable; check network or type below."
                                 else -> "Voice capture stopped (code $error)."
                             }
-                            onSpeechErrorCallback?.invoke(msg)
+                            onSpeechErrorCallback?.invoke(error, msg)
                         }
 
                         override fun onResults(results: Bundle?) {
@@ -779,7 +787,10 @@ class VisitronVoiceManager(
                             if (best.isNotBlank()) {
                                 onFinalTranscriptCallback?.invoke(best)
                             } else {
-                                onSpeechErrorCallback?.invoke("Kuch sunayi nahi diya, Boss.")
+                                onSpeechErrorCallback?.invoke(
+                                    SpeechRecognizer.ERROR_NO_MATCH,
+                                    "Kuch sunayi nahi diya, Boss."
+                                )
                             }
                         }
 
@@ -816,12 +827,23 @@ class VisitronVoiceManager(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed starting SpeechRecognizer", e)
                 _isListening.value = false
-                onError("Unable to start microphone: ${e.localizedMessage}")
+                onError(
+                    SpeechRecognizer.ERROR_AUDIO,
+                    "Unable to start microphone: ${e.localizedMessage}"
+                )
             }
+        }
+        pendingStartRunnable = startRunnable
+        if (playChime && SoftGlassSoundEngine.soundEnabled) {
+            mainHandler.postDelayed(startRunnable, 145L)
+        } else {
+            mainHandler.post(startRunnable)
         }
     }
 
     fun stopListening() {
+        pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingStartRunnable = null
         mainHandler.post {
             try {
                 speechRecognizer?.stopListening()
@@ -844,18 +866,13 @@ class VisitronVoiceManager(
     }
 
     fun playSfxChime(listening: Boolean) {
-        scope.launch(Dispatchers.Default) {
-            try {
-                val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
-                tone.startTone(
-                    if (listening) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_ACK,
-                    120
-                )
-                delay(160)
-                tone.release()
-            } catch (_: Exception) {
-            }
-        }
+        val type = if (listening) UiSfxType.LISTEN_START else UiSfxType.LISTEN_STOP
+        SoftGlassSoundEngine.play(context, type)
+    }
+
+    fun playUiSound(type: UiSfxType, enabled: Boolean) {
+        SoftGlassSoundEngine.soundEnabled = enabled
+        SoftGlassSoundEngine.play(context, type, forceEnabled = enabled)
     }
 
     private fun startSpeakingPulse() {

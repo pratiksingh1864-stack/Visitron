@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
@@ -60,9 +61,11 @@ import com.example.model.AssistantState
 import com.example.model.AvatarStyle
 import com.example.model.IncomingNotificationPreview
 import com.example.model.MessagingChannel
+import com.example.model.UiSfxType
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassPill
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.components.SmartInboxGlassCard
 import com.example.ui.components.VisitronAvatarCanvas
 import com.example.ui.components.VoiceVisualizerBars
@@ -96,11 +99,13 @@ fun HomeScreen(
     onToggleAutoReply: (Boolean) -> Unit,
     onQuickPrompt: (String) -> Unit,
     onStopSpeaking: () -> Unit,
+    onLaunchFloatingOrb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings = uiState.settings
     val accent = settings.selectedAvatarStyle.primaryGlow
     val quickPrompts = uiState.homeQuickPrompts
+    val sfx = LocalVisitronSfx.current
 
     LazyColumn(
         modifier = modifier
@@ -168,7 +173,7 @@ fun HomeScreen(
         }
 
         // Clear Mic-Active Glass Privacy Indicator
-        if (uiState.wakeWordStatus.isRunning || uiState.assistantState == AssistantState.LISTENING) {
+        if (uiState.wakeWordStatus.isRunning || uiState.assistantState == AssistantState.LISTENING || uiState.handsFreeLoopActive) {
             item {
                 GlassCard(
                     accentColor = AuroraEmerald,
@@ -184,10 +189,14 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = if (uiState.assistantState == AssistantState.LISTENING)
-                                "Mic Active — Listening to you, ${settings.preferredName}"
-                            else
-                                "Local Mic Active — Waiting for \"Visitron\" (0 audio uploaded)",
+                            text = when {
+                                uiState.handsFreeLoopActive ->
+                                    "Hands-Free Loop Active — Speak continuously (say \"Stop\" anytime)"
+                                uiState.assistantState == AssistantState.LISTENING ->
+                                    "Mic Active — Listening to you, ${settings.preferredName}"
+                                else ->
+                                    "Local Mic Active — Waiting for \"Visitron\" (0 audio uploaded)"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = AuroraEmerald
                         )
@@ -249,23 +258,55 @@ fun HomeScreen(
                             )
                         }
 
-                        GlassIconButton(
-                            onClick = onOpenFullScreen,
-                            accentColor = StarlightGold,
-                            modifier = Modifier.testTag("home_fullscreen_button")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInFull,
-                                contentDescription = "Open full screen avatar",
-                                tint = StarlightWhite
-                            )
+                            GlassPill(
+                                accentColor = if (uiState.overlayPermissionGranted) HoloCyan else StarlightGold,
+                                onClick = onLaunchFloatingOrb,
+                                modifier = Modifier.testTag("home_floating_orb_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.BubbleChart,
+                                        contentDescription = "Launch floating Visitron orb over apps",
+                                        tint = if (uiState.overlayPermissionGranted) HoloCyan else StarlightGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (uiState.overlayPermissionGranted) "Orb Mode" else "Allow Orb",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StarlightWhite
+                                    )
+                                }
+                            }
+
+                            GlassIconButton(
+                                onClick = onOpenFullScreen,
+                                accentColor = StarlightGold,
+                                modifier = Modifier.testTag("home_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInFull,
+                                    contentDescription = "Open full screen avatar",
+                                    tint = StarlightWhite
+                                )
+                            }
                         }
                     }
 
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable { onOpenFullScreen() }
+                            .clickable {
+                                sfx(UiSfxType.TAP)
+                                onOpenFullScreen()
+                            }
                             .testTag("home_avatar_tap"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -309,8 +350,10 @@ fun HomeScreen(
                         Button(
                             onClick = {
                                 if (!hasMicPermission) {
+                                    sfx(UiSfxType.TAP)
                                     onRequestMicPermission()
                                 } else {
+                                    sfx(UiSfxType.LISTEN_START)
                                     onStartVoiceConversation()
                                 }
                             },
@@ -332,7 +375,11 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (hasMicPermission) "Talk to Visitron" else "Grant Mic & Talk",
+                                text = when {
+                                    !hasMicPermission -> "Grant Mic & Talk"
+                                    settings.continuousVoiceLoop -> "Talk Hands-Free"
+                                    else -> "Talk to Visitron"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -340,7 +387,10 @@ fun HomeScreen(
 
                         if (uiState.assistantState == AssistantState.SPEAKING) {
                             Button(
-                                onClick = onStopSpeaking,
+                                onClick = {
+                                    sfx(UiSfxType.LISTEN_STOP)
+                                    onStopSpeaking()
+                                },
                                 shape = RoundedCornerShape(50),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = CoralAlert.copy(alpha = 0.24f),
@@ -415,6 +465,7 @@ fun HomeScreen(
                     Switch(
                         checked = settings.wakeWordEnabled,
                         onCheckedChange = { wantEnable ->
+                            sfx(if (wantEnable) UiSfxType.TOGGLE_ON else UiSfxType.TOGGLE_OFF)
                             if (wantEnable && !hasMicPermission) {
                                 onRequestMicPermission()
                             } else {
@@ -512,7 +563,10 @@ fun HomeScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Subah 6:30 ka alarm set karo") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Subah 6:30 ka alarm set karo")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Alarm, contentDescription = null, tint = StarlightGold, modifier = Modifier.size(16.dp))
                                 },
@@ -524,7 +578,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("5 minute ka timer lagao") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("5 minute ka timer lagao")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Timer, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(16.dp))
                                 },
@@ -536,7 +593,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Stopwatch chalu karo") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Stopwatch chalu karo")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Timer, contentDescription = null, tint = RomanticRose, modifier = Modifier.size(16.dp))
                                 },
@@ -548,7 +608,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Spotify par Hindi romantic gana bajao") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Spotify par Hindi romantic gana bajao")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.MusicNote, contentDescription = null, tint = AuroraEmerald, modifier = Modifier.size(16.dp))
                                 },
@@ -560,7 +623,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Spotify next song") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Spotify next song")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.SkipNext, contentDescription = null, tint = AuroraEmerald, modifier = Modifier.size(16.dp))
                                 },
@@ -572,7 +638,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Spotify pause karo") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Spotify pause karo")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.Pause, contentDescription = null, tint = CoralAlert, modifier = Modifier.size(16.dp))
                                 },
@@ -584,7 +653,10 @@ fun HomeScreen(
                         }
                         item {
                             AssistChip(
-                                onClick = { onQuickPrompt("Torch on karo") },
+                                onClick = {
+                                    sfx(UiSfxType.TAP)
+                                    onQuickPrompt("Torch on karo")
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Default.FlashlightOn, contentDescription = null, tint = StarlightGold, modifier = Modifier.size(16.dp))
                                 },
@@ -624,7 +696,10 @@ fun HomeScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(quickPrompts) { prompt ->
                     AssistChip(
-                        onClick = { onQuickPrompt(prompt) },
+                        onClick = {
+                            sfx(UiSfxType.TAP)
+                            onQuickPrompt(prompt)
+                        },
                         label = { Text(prompt, color = StarlightWhite) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = GlassFrostedDeep

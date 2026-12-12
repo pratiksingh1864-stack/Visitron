@@ -51,6 +51,7 @@ import com.example.model.EmojiDensity
 import com.example.model.MessagingChannel
 import com.example.model.PersonalStyleProfile
 import com.example.model.StylePreset
+import com.example.model.UiSfxType
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.GeminiCyan
@@ -406,6 +407,7 @@ private fun LinkPermissionRow(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val sfx = LocalVisitronSfx.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -430,7 +432,10 @@ private fun LinkPermissionRow(
             }
         }
         TextButton(
-            onClick = onClick,
+            onClick = {
+                sfx(UiSfxType.TAP)
+                onClick()
+            },
             modifier = Modifier.testTag(testTag)
         ) {
             Text(actionText, color = GeminiCyan)
@@ -446,6 +451,7 @@ private fun StyleSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
+    val sfx = LocalVisitronSfx.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -461,7 +467,10 @@ private fun StyleSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { next ->
+                sfx(if (next) UiSfxType.TOGGLE_ON else UiSfxType.TOGGLE_OFF)
+                onCheckedChange(next)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = VoidObsidian,
                 checkedTrackColor = GeminiCyan

@@ -88,11 +88,13 @@ import com.example.model.AvatarStyle
 import com.example.model.BackdropTheme
 import com.example.model.StudioNavigator
 import com.example.model.StudioSwipeAction
+import com.example.model.UiSfxType
 import com.example.model.VisitronSettings
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDockSurface
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassPill
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.components.VisitronAvatarCanvas
 import com.example.ui.components.VoiceVisualizerBars
 import com.example.ui.theme.GeminiBlue
@@ -128,6 +130,7 @@ fun AnimationStudioScreen(
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val sfx = LocalVisitronSfx.current
     val swipeThresholdPx = with(density) { 46.dp.toPx() }
 
     LaunchedEffect(previewState) {
@@ -267,24 +270,28 @@ fun AnimationStudioScreen(
                                         onStepAvatarStyle(+1)
                                         val next = StudioNavigator.stepAvatarStyle(activeStyle, +1)
                                         swipeBanner = "Persona: ${next.displayName}"
+                                        sfx(UiSfxType.TAB_SWITCH)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     StudioSwipeAction.PREVIOUS_AVATAR -> {
                                         onStepAvatarStyle(-1)
                                         val prev = StudioNavigator.stepAvatarStyle(activeStyle, -1)
                                         swipeBanner = "Persona: ${prev.displayName}"
+                                        sfx(UiSfxType.TAB_SWITCH)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     StudioSwipeAction.NEXT_BACKDROP -> {
                                         onStepBackdrop(+1)
                                         val nextBg = StudioNavigator.stepBackdropTheme(activeBackdrop, +1)
                                         swipeBanner = "Backdrop: ${nextBg.displayName}"
+                                        sfx(UiSfxType.TAB_SWITCH)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     StudioSwipeAction.PREVIOUS_BACKDROP -> {
                                         onStepBackdrop(-1)
                                         val prevBg = StudioNavigator.stepBackdropTheme(activeBackdrop, -1)
                                         swipeBanner = "Backdrop: ${prevBg.displayName}"
+                                        sfx(UiSfxType.TAB_SWITCH)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     null -> Unit
@@ -520,7 +527,10 @@ fun AnimationStudioScreen(
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(28.dp))
-                    .clickable { controlsOpen = true }
+                    .clickable {
+                        sfx(UiSfxType.TAP)
+                        controlsOpen = true
+                    }
                     .testTag("studio_expand_controls_button")
             ) {
                 Row(
@@ -695,7 +705,10 @@ fun AnimationStudioScreen(
                                         items(states) { (st, title) ->
                                             FilterChip(
                                                 selected = previewState == st,
-                                                onClick = { previewState = st },
+                                                onClick = {
+                                                    sfx(UiSfxType.TAP)
+                                                    previewState = st
+                                                },
                                                 label = { Text(title) },
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = GeminiBlue.copy(alpha = 0.28f),
@@ -754,7 +767,10 @@ fun AnimationStudioScreen(
                                             }
                                             Switch(
                                                 checked = settings.soundEffectsEnabled,
-                                                onCheckedChange = onToggleSoundEffects,
+                                                onCheckedChange = { enabled ->
+                                                    onToggleSoundEffects(enabled)
+                                                    if (enabled) sfx(UiSfxType.TOGGLE_ON)
+                                                },
                                                 colors = SwitchDefaults.colors(
                                                     checkedThumbColor = VoidObsidian,
                                                     checkedTrackColor = GeminiCyan
@@ -793,7 +809,10 @@ fun AnimationStudioScreen(
                                                     .minimumInteractiveComponentSize()
                                                     .testTag("backdrop_${theme.id}")
                                                     .clip(MaterialTheme.shapes.medium)
-                                                    .clickable { onSelectBackdrop(theme) }
+                                                    .clickable {
+                                                        sfx(UiSfxType.TAP)
+                                                        onSelectBackdrop(theme)
+                                                    }
                                             ) {
                                                 Column(
                                                     modifier = Modifier

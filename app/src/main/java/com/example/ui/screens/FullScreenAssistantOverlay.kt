@@ -51,12 +51,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.model.AssistantState
 import com.example.model.AvatarStyle
+import com.example.model.UiSfxType
 import com.example.model.VisitronSettings
 import com.example.ui.components.FlyingAngelOverlay
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDockSurface
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassPill
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.components.VisitronAvatarCanvas
 import com.example.ui.components.VisitronBackdrop
 import com.example.ui.components.VoiceVisualizerBars
@@ -74,6 +76,7 @@ fun FullScreenAssistantOverlay(
     visible: Boolean,
     settings: VisitronSettings,
     assistantState: AssistantState,
+    handsFreeLoopActive: Boolean = false,
     audioLevel: Float,
     liveTranscript: String,
     assistantReply: String,
@@ -98,6 +101,7 @@ fun FullScreenAssistantOverlay(
         }
 
         val accent = settings.selectedAvatarStyle.primaryGlow
+        val sfx = LocalVisitronSfx.current
 
         VisitronBackdrop(
             backdropTheme = settings.backdropTheme,
@@ -141,8 +145,9 @@ fun FullScreenAssistantOverlay(
                                         )
                                 )
                                 Spacer(Modifier.width(8.dp))
+                                val loopSuffix = if (handsFreeLoopActive) " • LOOP ON" else ""
                                 Text(
-                                    text = "VISITRON • ${assistantState.label.uppercase()}",
+                                    text = "VISITRON • ${assistantState.label.uppercase()}$loopSuffix",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = StarlightWhite
                                 )
@@ -248,7 +253,10 @@ fun FullScreenAssistantOverlay(
                         ) {
                             if (assistantState == AssistantState.SPEAKING) {
                                 Button(
-                                    onClick = onStopSpeaking,
+                                    onClick = {
+                                        sfx(UiSfxType.LISTEN_STOP)
+                                        onStopSpeaking()
+                                    },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = CoralAlert.copy(alpha = 0.22f),
                                         contentColor = CoralAlert

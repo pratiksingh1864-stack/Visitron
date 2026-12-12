@@ -8,8 +8,10 @@
     <string name="wake_word_triggered_title">Jiiii Boss... ❤️ Visitron is ready</string>
     <string name="wake_word_triggered_body">Tap to open your full-screen AI companion.</string>
     <string name="accessibility_service_label">VISITRON Voice &amp; Quick Navigation</string>
-    <string name="accessibility_service_description">Lets Visitron perform hands-free voice navigation actions (Home, Back, Recents, Notifications, Quick Settings, Screenshot) only when you ask. Never reads passwords or private screen text.</string>
+    <string name="accessibility_service_description">Lets Visitron perform hands-free voice navigation and screen gestures (Swipe Left/Right, Slide/Scroll, Recents Close App, Home, Back, Notifications, Screenshot) only when you ask. Never reads passwords or private screen text.</string>
     <string name="notification_listener_label">VISITRON Smart Reply Bridge</string>
     <string name="notification_listener_description">Captures incoming WhatsApp, Instagram, Messages, and Gmail alerts on-device so Visitron can draft and send replies in your personal style.</string>
     <string name="keyboard_service_label">Visitron AI Keyboard</string>
+    <string name="floating_orb_content_description">Visitron floating voice assistant orb</string>
+    <string name="floating_orb_close_description">Close Visitron floating orb</string>
 </resources>

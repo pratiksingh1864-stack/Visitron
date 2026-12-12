@@ -17,6 +17,8 @@ import android.view.KeyEvent
 import com.example.ai.AccessibilityNavTarget
 import com.example.ai.DeviceActionIntent
 import com.example.ai.QuickDeviceTool
+import com.example.ai.ScreenGestureAction
+import com.example.ai.SearchAppTarget
 import com.example.ai.SpotifyAction
 import com.example.model.VisitronSettings
 
@@ -63,6 +65,9 @@ object DeviceActionExecutor {
             is DeviceActionIntent.SetReminder -> handleSetReminder(context, intentAction, name)
             is DeviceActionIntent.SpotifyCommand -> handleSpotify(context, intentAction, name)
             is DeviceActionIntent.AccessibilityNav -> handleAccessibilityNav(context, intentAction, name)
+            is DeviceActionIntent.ScreenGesture -> handleScreenGesture(context, intentAction.gesture, name)
+            is DeviceActionIntent.SearchInApp -> handleSearchInApp(context, intentAction, name)
+            is DeviceActionIntent.OpenInstalledApp -> handleOpenInstalledApp(context, intentAction, name)
             is DeviceActionIntent.ShortcutTool -> handleShortcutTool(context, intentAction.tool, name)
             is DeviceActionIntent.TypeOnKeyboard -> handleTypeOnKeyboard(context, intentAction, name, fallbackDraftText)
         }
@@ -311,6 +316,132 @@ object DeviceActionExecutor {
         openAccessibilitySettings(context)
         return DeviceActionOutcome(
             replyText = "$name, ye system action chalane ke liye Accessibility access chahiye. Maine Settings khol di hai — wahan se VISITRON ko enable kar dijiye!"
+        )
+    }
+
+    private fun handleScreenGesture(
+        context: Context,
+        gesture: ScreenGestureAction,
+        name: String
+    ): DeviceActionOutcome {
+        val dispatched = VisitronAccessibilityService.performGestureAction(gesture)
+        if (dispatched) {
+            val reply = when (gesture) {
+                ScreenGestureAction.SWIPE_LEFT -> "Done $name, left swipe kar diya!"
+                ScreenGestureAction.SWIPE_RIGHT -> "Done $name, right swipe kar diya!"
+                ScreenGestureAction.SLIDE_DOWN -> "Done $name, screen slide down kar diya!"
+                ScreenGestureAction.SLIDE_UP -> "Done $name, screen slide up kar diya!"
+                ScreenGestureAction.SCROLL_DOWN -> "Done $name, neeche scroll kar diya!"
+                ScreenGestureAction.SCROLL_UP -> "Done $name, upar scroll kar diya!"
+                ScreenGestureAction.CLOSE_CURRENT_APP -> "Done $name, Recents me swipe up karke application close kar rahi hoon!"
+            }
+            return DeviceActionOutcome(replyText = reply)
+        }
+
+        openAccessibilitySettings(context)
+        return DeviceActionOutcome(
+            replyText = "$name, screen gestures aur Recents se app close karne ke liye 'VISITRON Voice & Quick Navigation' Accessibility ON kar dijiye — maine Settings khol di hai!"
+        )
+    }
+
+    private fun handleSearchInApp(
+        context: Context,
+        cmd: DeviceActionIntent.SearchInApp,
+        name: String
+    ): DeviceActionOutcome {
+        val query = cmd.query.trim()
+        val encoded = Uri.encode(query)
+        val ok = when (cmd.appTarget) {
+            SearchAppTarget.YOUTUBE -> {
+                val ytSearchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                    setPackage(SearchAppTarget.YOUTUBE.packageName)
+                    putExtra(SearchManager.QUERY, query)
+                }
+                val ytResultsAppIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                ).apply {
+                    setPackage(SearchAppTarget.YOUTUBE.packageName)
+                }
+                val ytWebIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+                )
+                launchActivitySafely(context, ytSearchIntent) ||
+                    launchActivitySafely(context, ytResultsAppIntent) ||
+                    launchActivitySafely(context, ytWebIntent)
+            }
+            SearchAppTarget.CHROME -> {
+                val chromeIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=$encoded")
+                ).apply {
+                    setPackage(SearchAppTarget.CHROME.packageName)
+                }
+                val fallbackWeb = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=$encoded")
+                )
+                launchActivitySafely(context, chromeIntent) || launchActivitySafely(context, fallbackWeb)
+            }
+            SearchAppTarget.GOOGLE -> {
+                val webSearch = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                    putExtra(SearchManager.QUERY, query)
+                }
+                val fallbackWeb = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=$encoded")
+                )
+                launchActivitySafely(context, webSearch) || launchActivitySafely(context, fallbackWeb)
+            }
+            SearchAppTarget.PLAY_STORE -> {
+                val storeIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://search?q=$encoded&c=apps")
+                )
+                val webFallback = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/search?q=$encoded&c=apps")
+                )
+                launchActivitySafely(context, storeIntent) || launchActivitySafely(context, webFallback)
+            }
+        }
+
+        return DeviceActionOutcome(
+            replyText = if (ok) {
+                "Ji $name ❤️ ${cmd.appTarget.displayName} par \"$query\" search kar diya hai!"
+            } else {
+                "Sorry $name, ${cmd.appTarget.displayName} open nahi ho paya."
+            }
+        )
+    }
+
+    private fun handleOpenInstalledApp(
+        context: Context,
+        cmd: DeviceActionIntent.OpenInstalledApp,
+        name: String
+    ): DeviceActionOutcome {
+        val pkgIntent = if (cmd.packageHint.isNotBlank()) {
+            context.packageManager.getLaunchIntentForPackage(cmd.packageHint)
+        } else null
+
+        val launched = (pkgIntent != null && launchActivitySafely(context, pkgIntent)) ||
+            when (cmd.packageHint) {
+                SearchAppTarget.YOUTUBE.packageName ->
+                    launchActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
+                SearchAppTarget.GOOGLE.packageName, SearchAppTarget.CHROME.packageName ->
+                    launchActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
+                SearchAppTarget.PLAY_STORE.packageName ->
+                    launchActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store")))
+                else -> false
+            }
+
+        return DeviceActionOutcome(
+            replyText = if (launched) {
+                "Ji $name, ${cmd.appName} open kar diya hai!"
+            } else {
+                "Sorry $name, device par ${cmd.appName} launch nahi ho paya."
+            }
         )
     }
 

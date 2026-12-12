@@ -31,7 +31,11 @@ object MessagingChannelExecutor {
         )
     }
 
-    fun openChannelApp(context: Context, channel: MessagingChannel): Boolean {
+    fun openChannelApp(
+        context: Context,
+        channel: MessagingChannel,
+        preferDirectInbox: Boolean = false
+    ): Boolean {
         return when (channel) {
             MessagingChannel.WHATSAPP -> {
                 val pkg = if (isPackageInstalled(context, WHATSAPP_PKG)) WHATSAPP_PKG else WHATSAPP_BIZ_PKG
@@ -39,9 +43,24 @@ object MessagingChannelExecutor {
                 launch != null && startActivitySafely(context, launch)
             }
             MessagingChannel.INSTAGRAM -> {
-                val launch = context.packageManager.getLaunchIntentForPackage(INSTAGRAM_PKG)
-                (launch != null && startActivitySafely(context, launch)) ||
-                    startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/direct/inbox/")))
+                val igInstalled = isPackageInstalled(context, INSTAGRAM_PKG)
+                if (preferDirectInbox) {
+                    val directWebPackage = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/direct/inbox/")).apply {
+                        if (igInstalled) setPackage(INSTAGRAM_PKG)
+                    }
+                    val directScheme = Intent(Intent.ACTION_VIEW, Uri.parse("instagram://direct-inbox")).apply {
+                        if (igInstalled) setPackage(INSTAGRAM_PKG)
+                    }
+                    val launch = if (igInstalled) context.packageManager.getLaunchIntentForPackage(INSTAGRAM_PKG) else null
+                    startActivitySafely(context, directWebPackage) ||
+                        startActivitySafely(context, directScheme) ||
+                        (launch != null && startActivitySafely(context, launch)) ||
+                        startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/direct/inbox/")))
+                } else {
+                    val launch = if (igInstalled) context.packageManager.getLaunchIntentForPackage(INSTAGRAM_PKG) else null
+                    (launch != null && startActivitySafely(context, launch)) ||
+                        startActivitySafely(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/direct/inbox/")))
+                }
             }
             MessagingChannel.SMS -> {
                 startActivitySafely(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))

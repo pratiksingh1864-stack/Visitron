@@ -19,7 +19,8 @@ sealed class MessagingIntent {
     ) : MessagingIntent()
 
     data class OpenMessagingApp(
-        val channel: MessagingChannel
+        val channel: MessagingChannel,
+        val preferDirectInbox: Boolean = false
     ) : MessagingIntent()
 
     data class SetAutoReply(
@@ -117,11 +118,31 @@ object MessagingCommandEngine {
             !mentionsSendOrCompose && !mentionsReply && !norm.contains(" ko ")
 
         if (detectedChannel != null && mentionsOpenOnly) {
-            return MessagingIntent.OpenMessagingApp(detectedChannel)
+            val wantsDm = detectedChannel == MessagingChannel.INSTAGRAM &&
+                containsAny(norm, listOf("dm", "inbox", "direct", "chat", "message"))
+            return MessagingIntent.OpenMessagingApp(detectedChannel, preferDirectInbox = wantsDm)
         }
 
-        // 2. Reply to incoming WhatsApp / Instagram DM / SMS / Gmail notification
-        if (mentionsReply && (detectedChannel != null || mentionsUserStyle || norm.contains("message") || norm.contains("massage") || norm.contains("dm") || norm.contains("mail"))) {
+        val mentionsContextualPerson = containsAny(
+            norm,
+            listOf(
+                "this person", "that person", "isko", "is ko", "inhe", "unhe",
+                "is bande", "is ladke", "is ladki", "reply him", "reply her",
+                "reply back", "uska reply", "unka reply", "in ka reply"
+            )
+        )
+
+        // 2. Reply to incoming WhatsApp / Instagram DM / SMS / Gmail notification or active thread
+        if (mentionsReply && (
+                detectedChannel != null ||
+                    mentionsContextualPerson ||
+                    mentionsUserStyle ||
+                    norm.contains("message") ||
+                    norm.contains("massage") ||
+                    norm.contains("dm") ||
+                    norm.contains("mail")
+                )
+        ) {
             val senderHint = extractRecipientBeforeKo(norm)
             val instruction = extractAfterKiOrTopic(norm, stripKeywords = true)
             val autoSend = containsAny(norm, listOf("auto send", "seedha bhej", "sidha bhej", "turant bhej"))

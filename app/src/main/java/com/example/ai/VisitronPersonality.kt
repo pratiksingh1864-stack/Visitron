@@ -56,7 +56,9 @@ object VisitronPersonality {
             text == "suno" || text == "listen" || text == "meri baat suno" || text == "suno na" ->
                 VisitronCommand.ListenPrompt
             text == "stop" || text == "chup" || text == "chup ho jao" || text == "ruko" ||
-                text == "stop speaking" || text == "band karo" ->
+                text == "stop speaking" || text == "band karo" || text == "bas" ||
+                text == "bas karo" || text == "stop listening" || text == "mic band karo" ||
+                text == "mic off" || text == "band ho jao" ->
                 VisitronCommand.StopSpeaking
             text.contains("repeat") || text.contains("dobara bolo") ||
                 text.contains("phir se kaho") || text.contains("fir se bolo") ->

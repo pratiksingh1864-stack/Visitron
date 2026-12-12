@@ -406,4 +406,119 @@ class VisitronCoreTest {
             com.example.ai.MessagingCommandEngine.parse("auto reply band kar do")
         )
     }
+
+    @Test
+    fun softGlassSoundEngine_synthesizesValidChimesForAllTypes() {
+        com.example.model.UiSfxType.entries.forEach { type ->
+            val pcm = com.example.voice.SoftGlassSoundEngine.synthesizeChimePcm(type)
+            assertTrue("PCM should not be empty for $type", pcm.size > 256)
+            val peak = pcm.maxOf { kotlin.math.abs(it.toInt()) }
+            assertTrue("Chime $type should have audible amplitude", peak > 500)
+        }
+    }
+
+    @Test
+    fun handsFreeLoopGuard_managesContinuousLoopSilenceAndStop() {
+        val guard = com.example.voice.HandsFreeLoopGuard(maxConsecutiveSilenceErrors = 2)
+
+        // Start continuous loop -> re-listens after reply when active and not sleeping
+        guard.onUserStartedVoice(continuousEnabled = true)
+        assertTrue(guard.isLoopActive)
+        assertTrue(
+            guard.shouldAutoRelistenAfterReply(
+                completedFully = true,
+                isSleeping = false,
+                hasActiveSurface = true
+            )
+        )
+
+        // 1st brief silence -> retries silently, transcript resets counter
+        assertEquals(
+            com.example.voice.LoopErrorAction.RETRY_SILENTLY,
+            guard.onRecognizerError(isSilenceOrNoMatch = true)
+        )
+        assertTrue(guard.isLoopActive)
+        guard.onTranscriptReceived()
+        assertEquals(0, guard.consecutiveSilenceErrors)
+
+        // Two consecutive silences -> exits loop cleanly
+        assertEquals(
+            com.example.voice.LoopErrorAction.RETRY_SILENTLY,
+            guard.onRecognizerError(isSilenceOrNoMatch = true)
+        )
+        assertEquals(
+            com.example.voice.LoopErrorAction.STOP_ON_SILENCE_LIMIT,
+            guard.onRecognizerError(isSilenceOrNoMatch = true)
+        )
+        assertFalse(guard.isLoopActive)
+
+        // Wake word re-activates loop; sleeping or explicit stop halts auto-relisten
+        guard.onWakeWordActivated(continuousEnabled = true)
+        assertFalse(
+            guard.shouldAutoRelistenAfterReply(
+                completedFully = true,
+                isSleeping = true,
+                hasActiveSurface = true
+            )
+        )
+        guard.onExplicitStop()
+        assertFalse(guard.isLoopActive)
+    }
+
+    @Test
+    fun deviceActionCommandEngine_parsesScreenGesturesAndSearchQueries() {
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SWIPE_LEFT),
+            com.example.ai.DeviceActionCommandEngine.parse("Visitron swipe left")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SWIPE_RIGHT),
+            com.example.ai.DeviceActionCommandEngine.parse("swipe right karo")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SLIDE_DOWN),
+            com.example.ai.DeviceActionCommandEngine.parse("slide down")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SLIDE_UP),
+            com.example.ai.DeviceActionCommandEngine.parse("slide up")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SCROLL_DOWN),
+            com.example.ai.DeviceActionCommandEngine.parse("scroll down")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.SCROLL_UP),
+            com.example.ai.DeviceActionCommandEngine.parse("scroll up")
+        )
+        assertEquals(
+            com.example.ai.DeviceActionIntent.ScreenGesture(com.example.ai.ScreenGestureAction.CLOSE_CURRENT_APP),
+            com.example.ai.DeviceActionCommandEngine.parse("close application")
+        )
+
+        val ytSearch = com.example.ai.DeviceActionCommandEngine.parse("open YouTube and search AI")
+        assertTrue(ytSearch is com.example.ai.DeviceActionIntent.SearchInApp)
+        val parsedYt = ytSearch as com.example.ai.DeviceActionIntent.SearchInApp
+        assertEquals(com.example.ai.SearchAppTarget.YOUTUBE, parsedYt.appTarget)
+        assertEquals("ai", parsedYt.query)
+    }
+
+    @Test
+    fun messagingCommandEngine_parsesInstagramDmAndReplyThisPerson() {
+        assertEquals(
+            com.example.ai.MessagingIntent.OpenMessagingApp(
+                channel = com.example.model.MessagingChannel.INSTAGRAM,
+                preferDirectInbox = true
+            ),
+            com.example.ai.MessagingCommandEngine.parse("open Instagram DM")
+        )
+
+        val replyThis = com.example.ai.MessagingCommandEngine.parse("reply this person")
+        assertTrue(replyThis is com.example.ai.MessagingIntent.ReplyToLatestIncoming)
+        assertNull((replyThis as com.example.ai.MessagingIntent.ReplyToLatestIncoming).channel)
+
+        val hintedReply = com.example.ai.MessagingCommandEngine.parse("isko reply karo ki main 5 min me call karunga")
+        assertTrue(hintedReply is com.example.ai.MessagingIntent.ReplyToLatestIncoming)
+        assertTrue((hintedReply as com.example.ai.MessagingIntent.ReplyToLatestIncoming).instructionHint.contains("5 min"))
+    }
 }

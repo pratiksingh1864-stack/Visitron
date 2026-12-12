@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.UiSfxType
 import com.example.ui.theme.GeminiBlue
 import com.example.ui.theme.GeminiCyan
 import com.example.ui.theme.GeminiViolet
@@ -54,10 +55,18 @@ fun GlassCard(
         )
     )
 
+    val sfx = LocalVisitronSfx.current
     val cardBaseColor = if (elevated) GlassFrostedMid else GlassFrostedDeep
     val baseModifier = modifier
         .clip(shape)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .let {
+            if (onClick != null) {
+                it.clickable {
+                    sfx(UiSfxType.TAP)
+                    onClick()
+                }
+            } else it
+        }
 
     Surface(
         shape = shape,
@@ -132,13 +141,21 @@ fun GlassPill(
             GeminiViolet.copy(alpha = 0.25f)
         )
     )
+    val sfx = LocalVisitronSfx.current
     Surface(
         shape = shape,
         color = Color.Transparent,
         border = BorderStroke(1.dp, borderBrush),
         modifier = modifier
             .clip(shape)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .let {
+                if (onClick != null) {
+                    it.clickable {
+                        sfx(UiSfxType.TAP)
+                        onClick()
+                    }
+                } else it
+            }
     ) {
         Box(
             modifier = Modifier.background(
@@ -164,8 +181,12 @@ fun GlassIconButton(
     size: Dp = 48.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val sfx = LocalVisitronSfx.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            sfx(UiSfxType.TAP)
+            onClick()
+        },
         shape = CircleShape,
         color = Color.Transparent,
         border = BorderStroke(

@@ -61,9 +61,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.model.AssistantState
 import com.example.model.ChatMessage
+import com.example.model.UiSfxType
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassDockSurface
 import com.example.ui.components.GlassIconButton
+import com.example.ui.components.GlassPill
+import com.example.ui.components.LocalVisitronSfx
 import com.example.ui.theme.AuroraEmerald
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.GlassFrostedDeep
@@ -96,6 +99,7 @@ fun ConversationScreen(
     val accent = uiState.settings.selectedAvatarStyle.primaryGlow
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
     val starterPrompts = uiState.chatStarterPrompts
+    val sfx = LocalVisitronSfx.current
 
     LaunchedEffect(uiState.messages.size, uiState.streamingReply, uiState.assistantState, imeBottomPx) {
         val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
@@ -133,7 +137,23 @@ fun ConversationScreen(
                         color = MistSilver
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (uiState.handsFreeLoopActive) {
+                        GlassPill(
+                            accentColor = AuroraEmerald,
+                            modifier = Modifier.testTag("chat_auto_loop_badge")
+                        ) {
+                            Text(
+                                text = "AUTO LOOP ON",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AuroraEmerald,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                     if (uiState.assistantState == AssistantState.SPEAKING) {
                         GlassIconButton(
                             onClick = onStopSpeaking,
@@ -274,7 +294,13 @@ fun ConversationScreen(
                     .padding(bottom = 6.dp)
             ) {
                 Text(
-                    text = uiState.liveTranscript.ifBlank { "Listening... Boliye ${uiState.settings.preferredName}" },
+                    text = uiState.liveTranscript.ifBlank {
+                        if (uiState.handsFreeLoopActive) {
+                            "Continuous Loop Listening... say \"Stop\" to pause, ${uiState.settings.preferredName}"
+                        } else {
+                            "Listening... Boliye ${uiState.settings.preferredName}"
+                        }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = AuroraEmerald
                 )
@@ -290,7 +316,10 @@ fun ConversationScreen(
         ) {
             items(starterPrompts) { prompt ->
                 AssistChip(
-                    onClick = { onSendMessage(prompt) },
+                    onClick = {
+                        sfx(UiSfxType.TAP)
+                        onSendMessage(prompt)
+                    },
                     label = { Text(prompt, style = MaterialTheme.typography.labelLarge, color = StarlightWhite) },
                     colors = AssistChipDefaults.assistChipColors(containerColor = GlassFrostedDeep),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
@@ -366,6 +395,7 @@ fun ConversationScreen(
                 Surface(
                     onClick = {
                         if (inputText.isNotBlank()) {
+                            sfx(UiSfxType.TAP)
                             onSendMessage(inputText)
                             inputText = ""
                         }

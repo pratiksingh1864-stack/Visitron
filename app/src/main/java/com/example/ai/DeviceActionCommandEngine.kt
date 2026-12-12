@@ -31,6 +31,23 @@ enum class QuickDeviceTool {
     CALENDAR
 }
 
+enum class ScreenGestureAction {
+    SWIPE_LEFT,
+    SWIPE_RIGHT,
+    SLIDE_DOWN,
+    SLIDE_UP,
+    SCROLL_DOWN,
+    SCROLL_UP,
+    CLOSE_CURRENT_APP
+}
+
+enum class SearchAppTarget(val displayName: String, val packageName: String) {
+    YOUTUBE("YouTube", "com.google.android.youtube"),
+    GOOGLE("Google", "com.google.android.googlequicksearchbox"),
+    CHROME("Chrome", "com.android.chrome"),
+    PLAY_STORE("Play Store", "com.android.vending")
+}
+
 sealed class DeviceActionIntent {
     data class SetAlarm(
         val hour24: Int,
@@ -60,6 +77,20 @@ sealed class DeviceActionIntent {
 
     data class AccessibilityNav(
         val target: AccessibilityNavTarget
+    ) : DeviceActionIntent()
+
+    data class ScreenGesture(
+        val gesture: ScreenGestureAction
+    ) : DeviceActionIntent()
+
+    data class SearchInApp(
+        val appTarget: SearchAppTarget,
+        val query: String
+    ) : DeviceActionIntent()
+
+    data class OpenInstalledApp(
+        val appName: String,
+        val packageHint: String
     ) : DeviceActionIntent()
 
     data class ShortcutTool(
@@ -156,6 +187,12 @@ object DeviceActionCommandEngine {
 
         // 5. Reminder / "Mujhe yaad dila dena" / "Mujhe bata dena" Commands
         parseReminder(normalized)?.let { return it }
+
+        // 5.5 Screen Gestures & Close Current App
+        parseScreenGesture(normalized)?.let { return it }
+
+        // 5.7 Compound App Launch & Search ("open YouTube and search AI")
+        parseSearchAndOpenApp(normalized)?.let { return it }
 
         // 6. Accessibility System Navigation Commands
         parseAccessibilityNav(normalized)?.let { return it }
@@ -321,19 +358,127 @@ object DeviceActionCommandEngine {
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 
+    private fun parseScreenGesture(norm: String): DeviceActionIntent.ScreenGesture? {
+        return when {
+            containsAny(
+                norm,
+                listOf(
+                    "close application", "close the application", "close app", "close current app",
+                    "close this app", "application close", "current app close", "app band karo",
+                    "ye app band", "yeh app band", "application band", "app hatao", "app close karo",
+                    "dismiss app", "exit application", "exit app"
+                )
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.CLOSE_CURRENT_APP)
+
+            containsAny(
+                norm,
+                listOf("swipe left", "left swipe", "slide left", "left slide", "baye swipe", "bayi swipe")
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SWIPE_LEFT)
+
+            containsAny(
+                norm,
+                listOf("swipe right", "right swipe", "slide right", "right slide", "daye swipe", "dayi swipe")
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SWIPE_RIGHT)
+
+            containsAny(
+                norm,
+                listOf(
+                    "scroll down", "niche scroll", "neeche scroll",
+                    "next reel", "next short", "next video", "agla reel", "agla video"
+                )
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SCROLL_DOWN)
+
+            containsAny(
+                norm,
+                listOf(
+                    "scroll up", "upar scroll", "oopar scroll",
+                    "previous reel", "previous video", "pichla reel", "pichla video"
+                )
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SCROLL_UP)
+
+            containsAny(
+                norm,
+                listOf("slide down", "swipe down", "niche slide", "neeche slide", "niche swipe", "neeche swipe")
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SLIDE_DOWN)
+
+            containsAny(
+                norm,
+                listOf("slide up", "swipe up", "upar slide", "oopar slide", "upar swipe", "oopar swipe")
+            ) -> DeviceActionIntent.ScreenGesture(ScreenGestureAction.SLIDE_UP)
+
+            else -> null
+        }
+    }
+
+    private fun parseSearchAndOpenApp(norm: String): DeviceActionIntent? {
+        val target = when {
+            containsAny(norm, listOf("youtube", "you tube", "yt par", "yt pe")) -> SearchAppTarget.YOUTUBE
+            containsAny(norm, listOf("chrome", "browser")) -> SearchAppTarget.CHROME
+            containsAny(norm, listOf("play store", "playstore")) -> SearchAppTarget.PLAY_STORE
+            containsAny(norm, listOf("google search", "google par", "google pe", "open google", "google kholo")) ->
+                SearchAppTarget.GOOGLE
+            else -> null
+        }
+
+        if (target != null) {
+            val query = extractAppSearchQuery(norm)
+            val isExplicitSearch = containsAny(
+                norm,
+                listOf("search", "dhundo", "dhundho", "khojo", "find", "chalao", "dikhao", "play ", "dekho", "watch")
+            )
+            return if (query.isNotBlank() && (isExplicitSearch || norm.contains(" and "))) {
+                DeviceActionIntent.SearchInApp(target, query)
+            } else {
+                DeviceActionIntent.OpenInstalledApp(target.displayName, target.packageName)
+            }
+        }
+
+        // Generic "open <app>" for common phone apps
+        val openAppMatch = Regex("^(?:open|launch|kholo|khol|chalu karo)\\s+([a-z0-9\\s]{2,24})$").find(norm)
+        val appPhrase = openAppMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (appPhrase.isNotBlank()) {
+            return when {
+                appPhrase.contains("youtube") -> DeviceActionIntent.OpenInstalledApp("YouTube", SearchAppTarget.YOUTUBE.packageName)
+                appPhrase.contains("chrome") -> DeviceActionIntent.OpenInstalledApp("Chrome", SearchAppTarget.CHROME.packageName)
+                appPhrase.contains("google") -> DeviceActionIntent.OpenInstalledApp("Google", SearchAppTarget.GOOGLE.packageName)
+                appPhrase.contains("play store") || appPhrase.contains("playstore") ->
+                    DeviceActionIntent.OpenInstalledApp("Play Store", SearchAppTarget.PLAY_STORE.packageName)
+                else -> null
+            }
+        }
+
+        return null
+    }
+
+    private fun extractAppSearchQuery(norm: String): String {
+        val afterSearchVerb = Regex("(?:search|dhundo|dhundho|khojo|find|dekho|watch)\\s+(?:for\\s+)?(.+)$")
+            .find(norm)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.replace(Regex("\\b(on youtube|in youtube|youtube par|youtube pe|on google|in google|google par|google pe|on chrome|on play store|karo|kar|do|please)\\b"), " ")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+        if (!afterSearchVerb.isNullOrBlank()) return afterSearchVerb
+
+        return norm
+            .replace(Regex("\\b(open|launch|kholo|khol|chalu|and|aur|par|pe|per|mein|me|on|in|for|youtube|you tube|yt|google|chrome|browser|play store|playstore|search|chalao|dikhao|karo|kar|do)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     private fun parseAccessibilityNav(norm: String): DeviceActionIntent.AccessibilityNav? {
         return when {
             containsAny(norm, listOf("accessibility setting", "accessibility on", "accessibility kholo", "accessibility open")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.OPEN_ACCESSIBILITY_SETTINGS)
             containsAny(norm, listOf("screenshot", "screen shot", "screen capture")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.SCREENSHOT)
-            containsAny(norm, listOf("notification bar", "notifications kholo", "notification kholo", "show notification")) ->
+            containsAny(norm, listOf("notification bar", "notifications kholo", "notification kholo", "show notification", "notification shade", "pull notification")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.NOTIFICATIONS)
             containsAny(norm, listOf("quick setting", "control panel kholo", "control center")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.QUICK_SETTINGS)
             containsAny(norm, listOf("recent apps", "recents kholo", "recent dikhao", "app switcher")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.RECENTS)
-            containsAny(norm, listOf("home screen par jao", "go to home screen", "home button dabao", "go home")) ->
+            containsAny(norm, listOf("home screen par jao", "go to home screen", "home button dabao", "go home", "home screen jao")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.HOME)
             containsAny(norm, listOf("back jao", "piche jao", "go back", "back button")) ->
                 DeviceActionIntent.AccessibilityNav(AccessibilityNavTarget.BACK)
